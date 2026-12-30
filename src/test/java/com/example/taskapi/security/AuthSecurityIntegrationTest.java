@@ -185,7 +185,7 @@ class AuthSecurityIntegrationTest {
 	void managerRolePassesDeleteRuleButNotUserManagement() throws Exception {
 		String managerToken = tokenProvider.generateAccessToken(principal(Role.MANAGER));
 
-		// 404, not 403: security let it through; no project controller exists yet (Phase 5)
+		// 404, not 403: security let it through, and ProjectService found no such project in the caller's org
 		mockMvc.perform(delete("/api/projects/" + UUID.randomUUID()).header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
 				.andExpect(status().isNotFound());
 		mockMvc.perform(get("/api/users").header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))

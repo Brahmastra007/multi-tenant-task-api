@@ -5,6 +5,7 @@ import com.example.taskapi.dto.LoginRequest;
 import com.example.taskapi.dto.RefreshRequest;
 import com.example.taskapi.dto.RegisterRequest;
 import com.example.taskapi.service.AuthService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -15,6 +16,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Public endpoints (see SecurityConfig): they hand out the tokens every other endpoint requires. */
+// Empty = no token needed; overrides OpenApiConfig's default in the API docs only (access is still SecurityConfig's job)
+@SecurityRequirements
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
