@@ -9,6 +9,8 @@ import static org.mockito.Mockito.when;
 
 import com.example.taskapi.domain.Role;
 import com.example.taskapi.domain.User;
+import com.example.taskapi.dto.CreateUserRequest;
+import com.example.taskapi.exception.DuplicateResourceException;
 import com.example.taskapi.exception.OperationNotAllowedException;
 import com.example.taskapi.exception.ResourceNotFoundException;
 import com.example.taskapi.repository.UserRepository;
@@ -29,6 +31,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -39,6 +42,9 @@ class UserServiceTest {
 
 	@Mock
 	private UserRepository userRepository;
+
+	@Mock
+	private PasswordEncoder passwordEncoder;
 
 	@InjectMocks
 	private UserService userService;
@@ -56,6 +62,30 @@ class UserServiceTest {
 	void logout() {
 		TenantContext.clear();
 		SecurityContextHolder.clearContext();
+	}
+
+	@Test
+	void createAddsUserToAdminsOrganizationWithHashedPasswordAndRequestedRole() {
+		when(userRepository.existsByEmail("new.member@a.example")).thenReturn(false);
+		when(passwordEncoder.encode("initial-password")).thenReturn("hashed");
+		when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+		User created = userService.create(
+				new CreateUserRequest("New.Member@A.example", "initial-password", Role.MANAGER));
+
+		assertThat(created.getOrganizationId()).isEqualTo(ORG_A);
+		assertThat(created.getEmail()).isEqualTo("new.member@a.example");
+		assertThat(created.getPasswordHash()).isEqualTo("hashed");
+		assertThat(created.getRole()).isEqualTo(Role.MANAGER);
+	}
+
+	@Test
+	void createRejectsEmailUsedInAnyOrganization() {
+		when(userRepository.existsByEmail("taken@b.example")).thenReturn(true);
+
+		assertThatThrownBy(() -> userService.create(new CreateUserRequest("taken@b.example", "initial-password", Role.USER)))
+				.isInstanceOf(DuplicateResourceException.class);
+		verify(userRepository, never()).save(any());
 	}
 
 	@Test

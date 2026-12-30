@@ -13,12 +13,10 @@ import com.example.taskapi.repository.UserRepository;
 import com.example.taskapi.security.JwtProperties;
 import com.example.taskapi.security.JwtTokenProvider;
 import com.example.taskapi.security.UserPrincipal;
-import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,28 +26,26 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuthService {
 
 	private final OrganizationService organizationService;
+	private final UserService userService;
 	private final UserRepository userRepository;
-	private final PasswordEncoder passwordEncoder;
 	private final AuthenticationManager authenticationManager;
 	private final JwtTokenProvider tokenProvider;
 	private final JwtProperties jwtProperties;
 
-	/** Creates a new organization with the registering user as its first ADMIN, in one transaction. */
+	/**
+	 * Creates a new organization with the registering user as its first ADMIN, in one transaction.
+	 * The email check runs again inside createInOrganization; this early one avoids creating (and
+	 * rolling back) an organization for a duplicate email.
+	 */
 	@Transactional
 	public AuthResponse register(RegisterRequest request) {
-		String email = normalizeEmail(request.email());
-		if (userRepository.existsByEmail(email)) {
+		if (userRepository.existsByEmail(UserService.normalizeEmail(request.email()))) {
 			throw new DuplicateResourceException("Email is already registered");
 		}
 
 		Organization organization = organizationService.create(request.organizationName());
-
-		User user = new User();
-		user.setOrganizationId(organization.getId());
-		user.setEmail(email);
-		user.setPasswordHash(passwordEncoder.encode(request.password()));
-		user.setRole(Role.ADMIN);
-		userRepository.save(user);
+		User user = userService.createInOrganization(organization.getId(), request.email(), request.password(),
+				Role.ADMIN);
 
 		return issueTokens(UserPrincipal.from(user));
 	}
@@ -57,7 +53,8 @@ public class AuthService {
 	/** @throws org.springframework.security.authentication.BadCredentialsException (401) on a wrong email or password */
 	public AuthResponse login(LoginRequest request) {
 		Authentication authentication = authenticationManager.authenticate(
-				UsernamePasswordAuthenticationToken.unauthenticated(normalizeEmail(request.email()), request.password()));
+				UsernamePasswordAuthenticationToken.unauthenticated(UserService.normalizeEmail(request.email()),
+						request.password()));
 		return issueTokens((UserPrincipal) authentication.getPrincipal());
 	}
 
@@ -75,14 +72,6 @@ public class AuthService {
 				tokenProvider.generateAccessToken(user),
 				tokenProvider.generateRefreshToken(user),
 				jwtProperties.accessTokenTtl().toSeconds());
-	}
-
-	/**
-	 * Emails are case-insensitive, so store and look them up in lower case. No trim needed: @Email already
-	 * rejects surrounding spaces. Locale.ROOT: in some locales (e.g. Turkish) "I".toLowerCase() is not "i".
-	 */
-	private static String normalizeEmail(String email) {
-		return email.toLowerCase(Locale.ROOT);
 	}
 
 }

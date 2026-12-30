@@ -2,7 +2,7 @@
 
 Every annotation, library, package and non-obvious Java idiom used in this project, with a one-line explanation and where it first appears. Grouped by topic; updated each phase.
 
-**Phase key:** P1 = bootstrap, P2 = domain model, P3 = security, P4 = service layer.
+**Phase key:** P1 = bootstrap, P2 = domain model, P3 = security, P4 = service layer, P5 = controllers & DTOs.
 
 ---
 
@@ -31,7 +31,9 @@ Every annotation, library, package and non-obvious Java idiom used in this proje
 | `org.hibernate.*` | **Hibernate**, the JPA implementation (P2: `@UuidGenerator`). |
 | `io.jsonwebtoken.*` | **jjwt**, the JWT library (P3). |
 | `lombok.*` | **Lombok**, compile-time code generation. |
-| `org.junit.*`, `org.assertj.*`, `org.testcontainers.*`, `com.jayway.jsonpath.*` | Test libraries: JUnit 5, AssertJ, Testcontainers, JsonPath. |
+| `org.mapstruct.*` | **MapStruct**, compile-time entity → DTO mappers (P5). |
+| `org.springdoc.*`, `io.swagger.v3.oas.annotations.*` | **springdoc-openapi** (generates the API description from our controllers) and the standard **OpenAPI/Swagger** annotations it reads (P5). |
+| `org.junit.*`, `org.assertj.*`, `org.testcontainers.*`, `com.jayway.jsonpath.*`, `org.hamcrest.*` | Test libraries: JUnit 5, AssertJ, Testcontainers, JsonPath, Hamcrest matchers. |
 | `com.example.taskapi.*` | Our own code. |
 
 `import static a.b.C.method;` imports a **static method**, so you can call `method()` instead of `C.method()` (used in tests).
@@ -57,7 +59,7 @@ Every annotation, library, package and non-obvious Java idiom used in this proje
 | `try { ... } finally { ... }` | `finally` runs whether the `try` succeeds or throws. Used to always clear `TenantContext`. | P3 filter |
 | `var` | The compiler works out the type. Still strictly typed, just shorter. | P3 filter |
 | Lambda `x -> ...` | A function passed as an argument: `csrf -> csrf.disable()`. | P3 `SecurityConfig` |
-| Method reference `Class::method` | Short form of a lambda: `UserPrincipal::from` = `user -> UserPrincipal.from(user)`. With Spring 7, prefer lambdas for Spring methods (see §12). | P3 |
+| Method reference `Class::method` | Short form of a lambda: `UserPrincipal::from` = `user -> UserPrincipal.from(user)`. With Spring 7, prefer lambdas for Spring methods (see §14). Method references to our own methods (`projectMapper::toResponse`) are fine. | P3 |
 | Pattern-matching `instanceof` | `if (x instanceof UserPrincipal p)` checks the type **and** declares `p` already cast. `false` for `null`. | P3 `JpaAuditingConfig` |
 | Text block `"""..."""` + `.formatted(...)` | Multi-line string (Java 15+). `%s` placeholders are filled by `.formatted(a, b)`, like `String.format`. | P3 tests |
 | `Optional<T>` | A box that may be empty, used instead of returning `null`. `.orElseThrow(() -> new X())` returns the value or throws. `.map(...)` transforms it if present. | P2 repositories |
@@ -65,6 +67,10 @@ Every annotation, library, package and non-obvious Java idiom used in this proje
 | `UUID` | A 128-bit unique id. We use time-ordered **UUIDv7** for primary keys. | P2 |
 | `Locale.ROOT` | A language-neutral locale for `toLowerCase`, so results don't depend on the server's language (Turkish `I` → `ı`). | P3 `AuthService` |
 | Generic method `<T> T withId(T entity)` | A method with its own type parameter: it returns the same type it was given, so `withId(new Task())` is a `Task`. | P4 tests |
+| Generic record `PaginatedResponse<T>` | A record with a type parameter: `PaginatedResponse<ProjectResponse>` holds a `List<ProjectResponse>`. | P5 |
+| Package-private (no access modifier) | Visible only to classes in the **same package**. `UserService.createInOrganization` can be called by `AuthService` (same package) but not by any controller. | P5 |
+| `Function<E, T>` | A function from `E` to `T`, passed as a value, e.g. `projectMapper::toResponse` (a `Project` → `ProjectResponse` function). | P5 |
+| `list.stream().map(f).toList()` | Apply `f` to every element and collect the results into a new, unmodifiable list. | P5 `PaginatedResponse` |
 | `package-info.java` | A file describing a package (Javadoc). Also keeps empty folders in Git. | P1 |
 | `/** ... */` | Javadoc comment, shown by IDEs on hover. | P1 |
 
@@ -112,6 +118,10 @@ We avoid `@Data`, because it builds `equals`/`hashCode` from every field, which 
 |---|---|---|
 | `@RequestMapping("/api/auth")` | Path prefix for every method in the controller. | P3 |
 | `@PostMapping` / `@GetMapping` / `@DeleteMapping` | Handle that HTTP method on that path. | P3 |
+| `@PutMapping` | Handle `PUT`: a **full replacement** of a resource (fields missing from the body are cleared). | P5 |
+| `@PathVariable UUID id` | Take a value from the URL template (`/api/projects/{id}`) and convert it to the parameter's type. A value that isn't a valid UUID → **400**. | P5 |
+| Controller → service → mapper | Our controller pattern: read URL/body, call **one** service method, map the returned entity to a response DTO. No business rules or tenant checks in controllers. | P5 |
+| Request DTO vs response DTO | What the client may **send** (`ProjectRequest`, validated, never an org id) vs what we **send back** (`ProjectResponse`, only safe fields, never a password hash). Entities are never serialized directly. | P5 |
 | `@RequestBody` | Build the parameter from the JSON body (converted by **Jackson**, Spring's JSON library). | P3 |
 | `@Valid` | Run the parameter's Bean Validation rules; any failure → **400**. | P3 |
 | `@ResponseStatus(...)` | On a method: the success status (e.g. 201). On an exception class: the status when it's thrown. | P3 |
@@ -120,7 +130,7 @@ We avoid `@Data`, because it builds `equals`/`hashCode` from every field, which 
 | Filter / `FilterChain.doFilter(...)` | Filters run in a chain before the servlet. `doFilter` passes the request on; code before it runs on the way in, code after it on the way out. | P3 filter |
 | `OncePerRequestFilter` | Spring base class guaranteeing a filter runs once per request; implement `doFilterInternal`. | P3 filter |
 | `/error` | Spring Boot's error page. On an error, the request is forwarded there to build the JSON error body. | P3 `SecurityConfig` |
-| Status codes | 200 OK · 201 Created · 400 Bad Request (invalid input) · 401 Unauthorized (not logged in) · 403 Forbidden (logged in, not allowed) · 404 Not Found · 409 Conflict (clashes with existing data). | P3 |
+| Status codes | 200 OK · 201 Created · 204 No Content (success, empty body; used for `DELETE`) · 400 Bad Request (invalid input) · 401 Unauthorized (not logged in) · 403 Forbidden (logged in, not allowed) · 404 Not Found · 409 Conflict (clashes with existing data). | P3 / P5 (204) |
 
 ---
 
@@ -132,6 +142,7 @@ Rules on fields that run when `@Valid` (web) or `@Validated` (properties) asks f
 |---|---|---|
 | `@NotBlank` | Not null, not empty, not only spaces (strings). | P3 DTOs |
 | `@NotNull` | Not null (any type). | P3 `JwtProperties` |
+| Unknown enum value in JSON (`"status": "FINISHED"`) | Not a validation rule: Jackson can't build the enum at all, so the request fails before `@Valid` runs. Also **400**. | P5 |
 | `@Email` | Looks like an email address. | P3 DTOs |
 | `@Size(min, max)` | String length range. | P3 DTOs |
 
@@ -195,6 +206,13 @@ Rules on fields that run when `@Valid` (web) or `@Validated` (properties) asks f
 | Derived query (`findByIdAndOrganizationId`) | SQL generated from the method name; a typo fails at startup. | P2 |
 | `@NoRepositoryBean` | "Don't create a bean for this base interface." | P2 |
 | `Pageable` / `Page<T>` | Page number, size and sort in; rows plus total counts out. | P2 |
+| `Pageable` as a controller parameter | Spring Data fills it from the query string: `?page=0&size=20&sort=name,asc` (page is zero-based). | P5 |
+| `@PageableDefault(size, sort, direction)` / `Sort.Direction.DESC` | Defaults when the client sends no `page`/`size`/`sort`. A fixed sort keeps pages stable: without `ORDER BY`, Postgres may return rows in any order. | P5 |
+| `spring.data.web.pageable.max-page-size` | Upper limit for `?size=`; larger values are reduced to it (we use 100; default 2000). | P5 |
+| Lazy **proxy** | What a `LAZY` `@ManyToOne` field holds after loading: a stand-in subclass that knows only the id (from the foreign key column) and runs a `SELECT` the first time another field is read. | P5 |
+| Hibernate **session** (persistence context) | Hibernate's per-transaction state: the open connection and the entities it tracks. Ends when the `@Transactional` method returns. | P5 |
+| `LazyInitializationException` | "could not initialize proxy - no Session": a lazy proxy needed SQL after its session closed (e.g. `task.getAssignee().getEmail()` in a controller). Reading the proxy's **id** is always safe. See `phase-5-controllers.md` §3. | P5 |
+| N+1 query problem | 1 query for a list + 1 extra query per row for a lazy field touched in a loop. Avoid with a fetch join / `@EntityGraph`, or by not touching the field. | P5 |
 | `@Transactional` | Run the method in one database transaction: all statements commit together or roll back together. Added by a proxy. | P3 `AuthService` |
 | `@Transactional(readOnly = true)` | A transaction that only reads; Hibernate skips checking for changes to save. | P3 |
 | `@Transactional(readOnly = true)` on the **class** | Default for every public method; write methods override it with a plain `@Transactional`. | P4 services |
@@ -234,9 +252,41 @@ Rules on fields that run when `@Valid` (web) or `@Validated` (properties) asks f
 | Strict stubs | `MockitoExtension` fails a test if a `when(...)` is never used, or a stubbed method is called with **different** arguments. So a service querying the wrong organization id fails the test. | P4 |
 | `ReflectionTestUtils.setField(obj, "id", value)` | Spring test helper that sets a field even without a setter (here the entity id Hibernate normally generates). | P4 |
 | `PageRequest.of(page, size)` / `PageImpl` | Build a `Pageable` / a `Page` by hand in tests. | P4 |
+| `throws Exception` on test methods | `mockMvc.perform` declares the checked `Exception`. JUnit reports any thrown exception as a failure, so tests declare it instead of catching. | P3 / P5 |
+| Abstract base test class (`AbstractIntegrationTest`) | Shared annotations and helpers for integration tests; subclasses only add `@Test` methods. | P5 |
+| Test **context caching** | Test classes with identical context configuration share one Spring context (and one Postgres container) instead of starting a new one each. Any extra `@TestConfiguration`/`@MockitoBean` creates a separate context. | P5 |
+| `jsonPath("$.x").doesNotExist()` / `.value(nullValue())` | The field is absent from the JSON / present with value `null`. `nullValue()` and `empty()` are **Hamcrest** matchers. | P5 |
+| JsonPath `$.content.length()` / `[?(@.name == 'size')]` | Array length / filter: elements whose `name` is `size`. | P5 |
 
 ---
 
-## 12. Editor null-safety warnings (Spring 7 + JSpecify)
+## 12. MapStruct (`org.mapstruct`)
+
+An annotation processor: you write a mapper **interface**, and at compile time MapStruct generates the implementing class (`ProjectMapperImpl`) with plain getter/constructor calls. No reflection at runtime. Read the result in `target/generated-sources/annotations`.
+
+| Item | Meaning | First used |
+|---|---|---|
+| `@Mapper` | "Generate an implementation of this interface." Same-named fields are copied automatically; records are built through their constructor. | P5 |
+| `componentModel = MappingConstants.ComponentModel.SPRING` | The generated class gets `@Component`, so it's a bean you inject like any other. | P5 |
+| `unmappedTargetPolicy = ReportingPolicy.ERROR` | A response field with no source fails the **build** instead of silently being `null`. Only target fields are checked: extra entity fields (e.g. `passwordHash`) are just left out. | P5 |
+| `@Mapping(target = "projectId", source = "project.id")` | Map a nested property; the generated code adds the null check (`assignee == null` → `assigneeId = null`). | P5 `TaskMapper` |
+| `lombok-mapstruct-binding` | Makes Lombok run before MapStruct, so the generated getters exist when MapStruct looks for them (`pom.xml`). | P1 |
+
+---
+
+## 13. API docs: springdoc-openapi & OpenAPI annotations
+
+| Item | Meaning | First used |
+|---|---|---|
+| **OpenAPI** (formerly Swagger) | Standard JSON/YAML format describing a REST API: paths, parameters, bodies, auth. Read by Swagger UI, Postman, client generators. | P5 |
+| `/v3/api-docs` / `/swagger-ui.html` | The OpenAPI document springdoc generates from our controllers / the interactive web page that displays it. Both are `permitAll()` in `SecurityConfig`. | P1 / P5 |
+| `@OpenAPIDefinition(info = @Info(...), security = ...)` | API-wide settings: title, version and the default security requirement for every endpoint. | P5 `OpenApiConfig` |
+| `@SecurityScheme(type = HTTP, scheme = "bearer", bearerFormat = "JWT")` | Declares *how* the API authenticates. Gives Swagger UI its **Authorize** button, so "Try it out" sends `Authorization: Bearer ...`. Documentation only: access is still decided by `SecurityConfig`. | P5 |
+| `@SecurityRequirement(name = ...)` / empty `@SecurityRequirements` | "This endpoint needs that scheme" / "this one needs none" (our public auth endpoints). | P5 |
+| `@ParameterObject` | Show a `Pageable` parameter as separate `page`, `size`, `sort` query parameters in the docs instead of one JSON object. | P5 |
+
+---
+
+## 14. Editor null-safety warnings (Spring 7 + JSpecify)
 
 Spring 7 marks APIs with **JSpecify** annotations (`@NullMarked` packages, `@Nullable` values). VS Code warns ("needs unchecked conversion to conform to '@NonNull ...'") when a **method reference** to a Spring method is passed into unannotated JDK generics such as `Optional.map`. These are editor hints, not compile errors. Fix: use a lambda, or an explicit null check / pattern-matching `instanceof`.

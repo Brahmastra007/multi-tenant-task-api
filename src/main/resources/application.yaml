@@ -9,6 +9,11 @@ spring:
       ddl-auto: validate
   flyway:
     locations: classpath:db/migration
+  data:
+    web:
+      pageable:
+        # ?size= above this is reduced to it (default 2000)
+        max-page-size: 100
 
 app:
   jwt:
