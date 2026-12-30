@@ -9,7 +9,6 @@ import com.example.taskapi.dto.RefreshRequest;
 import com.example.taskapi.dto.RegisterRequest;
 import com.example.taskapi.exception.DuplicateResourceException;
 import com.example.taskapi.exception.InvalidTokenException;
-import com.example.taskapi.repository.OrganizationRepository;
 import com.example.taskapi.repository.UserRepository;
 import com.example.taskapi.security.JwtProperties;
 import com.example.taskapi.security.JwtTokenProvider;
@@ -28,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AuthService {
 
-	private final OrganizationRepository organizationRepository;
+	private final OrganizationService organizationService;
 	private final UserRepository userRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final AuthenticationManager authenticationManager;
@@ -43,9 +42,7 @@ public class AuthService {
 			throw new DuplicateResourceException("Email is already registered");
 		}
 
-		Organization organization = new Organization();
-		organization.setName(request.organizationName().trim());
-		organizationRepository.save(organization);
+		Organization organization = organizationService.create(request.organizationName());
 
 		User user = new User();
 		user.setOrganizationId(organization.getId());

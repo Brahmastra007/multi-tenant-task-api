@@ -2,7 +2,7 @@
 
 Every annotation, library, package and non-obvious Java idiom used in this project, with a one-line explanation and where it first appears. Grouped by topic; updated each phase.
 
-**Phase key:** P1 = bootstrap, P2 = domain model, P3 = security.
+**Phase key:** P1 = bootstrap, P2 = domain model, P3 = security, P4 = service layer.
 
 ---
 
@@ -64,6 +64,7 @@ Every annotation, library, package and non-obvious Java idiom used in this proje
 | `Duration` / `Instant` / `Date` | `Duration` = a length of time (15 min). `Instant` = a moment in UTC. `Date` = the pre-Java-8 type, still required by jjwt (`Date.from(instant)`). | P2 / P3 |
 | `UUID` | A 128-bit unique id. We use time-ordered **UUIDv7** for primary keys. | P2 |
 | `Locale.ROOT` | A language-neutral locale for `toLowerCase`, so results don't depend on the server's language (Turkish `I` → `ı`). | P3 `AuthService` |
+| Generic method `<T> T withId(T entity)` | A method with its own type parameter: it returns the same type it was given, so `withId(new Task())` is a `Task`. | P4 tests |
 | `package-info.java` | A file describing a package (Javadoc). Also keeps empty folders in Git. | P1 |
 | `/** ... */` | Javadoc comment, shown by IDEs on hover. | P1 |
 
@@ -196,6 +197,9 @@ Rules on fields that run when `@Valid` (web) or `@Validated` (properties) asks f
 | `Pageable` / `Page<T>` | Page number, size and sort in; rows plus total counts out. | P2 |
 | `@Transactional` | Run the method in one database transaction: all statements commit together or roll back together. Added by a proxy. | P3 `AuthService` |
 | `@Transactional(readOnly = true)` | A transaction that only reads; Hibernate skips checking for changes to save. | P3 |
+| `@Transactional(readOnly = true)` on the **class** | Default for every public method; write methods override it with a plain `@Transactional`. | P4 services |
+| Propagation `REQUIRED` (default) | A `@Transactional` method called from inside another transaction **joins** it instead of starting its own, so `register` → `OrganizationService.create` is still all-or-nothing. | P4 |
+| Managed entity / **dirty checking** | An entity loaded inside a transaction is tracked by Hibernate; changed fields are written with an `UPDATE` at commit, without calling `save()`. | P4 `ProjectService.update` |
 | `ddl-auto: validate` | Hibernate only checks entities against tables, never changes the schema. | P1 |
 | `open-in-view: false` | No database connection held for the whole HTTP request. | P1 |
 | **Flyway** / `V1__name.sql` | Versioned SQL migrations, run in order at startup and recorded in `flyway_schema_history`. Never edit one that has run. | P1 |
@@ -219,6 +223,17 @@ Rules on fields that run when `@Valid` (web) or `@Validated` (properties) asks f
 | **Testcontainers** / `PostgreSQLContainer` | Starts a real Postgres in Docker for tests, removed afterwards. | P1 |
 | `@ServiceConnection` | Passes the container's URL and credentials to Spring automatically. | P1 |
 | `assertThat(x).isEqualTo(y)` / `assertThatThrownBy(() -> ...).isInstanceOf(X.class)` | **AssertJ** checks: values, and expected exceptions. | P2 |
+| `isSameAs(y)` | AssertJ: the **same object** (`==`), not just equal. | P4 |
+| `@AfterEach` | Run after every test, even a failing one. Used to clear `TenantContext` and `SecurityContextHolder`. | P4 |
+| **Mockito** / `@ExtendWith(MockitoExtension.class)` | Library for fake objects (**mocks**) in unit tests; the extension sets up `@Mock` / `@InjectMocks` fields. | P4 |
+| `@Mock` | A fake implementation of an interface or class. Returns empty values (`null`, `Optional.empty()`, `false`) unless programmed, and records every call. | P4 |
+| `@InjectMocks` | Create the real class under test, passing the mocks to its constructor. | P4 |
+| `when(mock.method(args)).thenReturn(value)` | Program a mock: "for exactly these arguments, return this". | P4 |
+| `thenAnswer(invocation -> invocation.getArgument(0))` | Compute the return value from the call; here, `save(x)` returns `x`, like the real repository. | P4 |
+| `verify(mock).method(args)` / `verify(mock, never()).method(any())` / `verifyNoInteractions(mock)` | Check that a call happened, never happened, or that the mock wasn't touched at all. `any()` matches any argument. | P4 |
+| Strict stubs | `MockitoExtension` fails a test if a `when(...)` is never used, or a stubbed method is called with **different** arguments. So a service querying the wrong organization id fails the test. | P4 |
+| `ReflectionTestUtils.setField(obj, "id", value)` | Spring test helper that sets a field even without a setter (here the entity id Hibernate normally generates). | P4 |
+| `PageRequest.of(page, size)` / `PageImpl` | Build a `Pageable` / a `Page` by hand in tests. | P4 |
 
 ---
 
