@@ -7,6 +7,7 @@ import com.example.taskapi.dto.UpdateTaskRequest;
 import com.example.taskapi.mapper.TaskMapper;
 import com.example.taskapi.service.TaskService;
 import jakarta.validation.Valid;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
@@ -33,14 +34,19 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class TaskController {
 
+	private static final List<String> SORT_FIELDS = List.of("title", "status", "createdAt", "updatedAt");
+
 	private final TaskService taskService;
 	private final TaskMapper taskMapper;
 
+	/** Sortable by title, status (alphabetical), createdAt, updatedAt; other sort fields: 400. */
 	@GetMapping("/projects/{projectId}/tasks")
 	public PaginatedResponse<TaskResponse> listByProject(@PathVariable UUID projectId,
 			@ParameterObject @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
 			Pageable pageable) {
-		return PaginatedResponse.from(taskService.findAllByProject(projectId, pageable), taskMapper::toResponse);
+		return PaginatedResponse.from(
+				taskService.findAllByProject(projectId, SortFields.allowOnly(pageable, SORT_FIELDS)),
+				taskMapper::toResponse);
 	}
 
 	/** New tasks start as TODO. */

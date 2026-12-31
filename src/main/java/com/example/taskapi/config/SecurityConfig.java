@@ -2,10 +2,10 @@ package com.example.taskapi.config;
 
 import com.example.taskapi.security.JwtAuthenticationFilter;
 import com.example.taskapi.security.JwtTokenProvider;
+import com.example.taskapi.security.SecurityErrorHandler;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -15,7 +15,6 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /** Stateless JWT security: no sessions, no CSRF, deny by default. Rules match top to bottom. */
@@ -23,14 +22,16 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenProvider tokenProvider) throws Exception {
+	SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenProvider tokenProvider,
+			SecurityErrorHandler securityErrorHandler) throws Exception {
 		http
 				// CSRF abuses cookies the browser sends automatically; a Bearer header is never sent automatically
 				.csrf(csrf -> csrf.disable())
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-				// Missing or invalid token: 401 (the default for this setup would be 403)
+				// JSON error bodies for 401 (missing/invalid token; the default here would be 403) and 403 (role)
 				.exceptionHandling(exceptions -> exceptions
-						.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
+						.authenticationEntryPoint(securityErrorHandler)
+						.accessDeniedHandler(securityErrorHandler))
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers(HttpMethod.POST, "/api/auth/**").permitAll()
 						// Spring Boot forwards errors here; if locked, every error response would become 401
