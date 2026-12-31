@@ -2,7 +2,7 @@
 
 Every annotation, library, package and non-obvious Java idiom used in this project, with a one-line explanation and where it first appears. Grouped by topic; updated each phase.
 
-**Phase key:** P1 = bootstrap, P2 = domain model, P3 = security, P4 = service layer, P5 = controllers & DTOs.
+**Phase key:** P1 = bootstrap, P2 = domain model, P3 = security, P4 = service layer, P5 = controllers & DTOs, P6 = exception handling.
 
 ---
 
@@ -30,6 +30,7 @@ Every annotation, library, package and non-obvious Java idiom used in this proje
 | `org.springframework.*` | Spring Framework, Spring Boot, Spring Security, Spring Data. |
 | `org.hibernate.*` | **Hibernate**, the JPA implementation (P2: `@UuidGenerator`). |
 | `io.jsonwebtoken.*` | **jjwt**, the JWT library (P3). |
+| `tools.jackson.*`, `com.fasterxml.jackson.annotation.*` | **Jackson 3**, the JSON library (`JsonMapper`), and its annotations (`@JsonInclude`), which kept their Jackson 2 package name (P6). |
 | `lombok.*` | **Lombok**, compile-time code generation. |
 | `org.mapstruct.*` | **MapStruct**, compile-time entity → DTO mappers (P5). |
 | `org.springdoc.*`, `io.swagger.v3.oas.annotations.*` | **springdoc-openapi** (generates the API description from our controllers) and the standard **OpenAPI/Swagger** annotations it reads (P5). |
@@ -71,6 +72,8 @@ Every annotation, library, package and non-obvious Java idiom used in this proje
 | Package-private (no access modifier) | Visible only to classes in the **same package**. `UserService.createInOrganization` can be called by `AuthService` (same package) but not by any controller. | P5 |
 | `Function<E, T>` | A function from `E` to `T`, passed as a value, e.g. `projectMapper::toResponse` (a `Project` → `ProjectResponse` function). | P5 |
 | `list.stream().map(f).toList()` | Apply `f` to every element and collect the results into a new, unmodifiable list. | P5 `PaginatedResponse` |
+| Nested `record` | A record declared inside another type, e.g. `ErrorResponse.FieldError`. Keeps a small helper type next to the only type that uses it. | P6 |
+| `List.of(...)` | An unmodifiable list, e.g. a controller's allowed sort fields. Keeps insertion order, so error messages list them as written. | P6 `SORT_FIELDS` |
 | `package-info.java` | A file describing a package (Javadoc). Also keeps empty folders in Git. | P1 |
 | `/** ... */` | Javadoc comment, shown by IDEs on hover. | P1 |
 
@@ -84,6 +87,7 @@ Lombok generates code **at compile time**: it's in the `.class` file, not the `.
 |---|---|---|
 | `@Getter` / `@Setter` | `getX()` / `setX()` for each field. | P2 entities |
 | `@RequiredArgsConstructor` | A constructor for every `final` field, which Spring uses for dependency injection. | P3 services |
+| `@Slf4j` | A `private static final Logger log` field (SLF4J, Spring Boot's logging API). `log.error("... {}", value, ex)`: `{}` is filled with `value`; an exception as the last argument prints its stack trace. | P6 `GlobalExceptionHandler` |
 
 We avoid `@Data`, because it builds `equals`/`hashCode` from every field, which breaks JPA entities (see `phase-2-domain-model.md` §3.2).
 
@@ -124,13 +128,23 @@ We avoid `@Data`, because it builds `equals`/`hashCode` from every field, which 
 | Request DTO vs response DTO | What the client may **send** (`ProjectRequest`, validated, never an org id) vs what we **send back** (`ProjectResponse`, only safe fields, never a password hash). Entities are never serialized directly. | P5 |
 | `@RequestBody` | Build the parameter from the JSON body (converted by **Jackson**, Spring's JSON library). | P3 |
 | `@Valid` | Run the parameter's Bean Validation rules; any failure → **400**. | P3 |
-| `@ResponseStatus(...)` | On a method: the success status (e.g. 201). On an exception class: the status when it's thrown. | P3 |
+| `@ResponseStatus(...)` | On a method: the success status (e.g. 201). On an exception class: the status when it's thrown. Removed from our exceptions in P6: `GlobalExceptionHandler` now sets every error status. | P3 |
+| `@RestControllerAdvice` | A bean whose `@ExceptionHandler` methods apply to **all** controllers, and whose return values become JSON. | P6 `GlobalExceptionHandler` |
+| `@ExceptionHandler(X.class)` | "Call this method when a controller (or anything it calls) throws `X` or a subclass." The closest matching type wins, so an `Exception.class` handler only gets what nothing else handles. Only sees exceptions from controllers, not from filters. | P6 |
+| `ResponseEntity<T>` | A return value carrying status, headers **and** body: `ResponseEntity.status(404).body(error)`. Used when the status isn't fixed, unlike `@ResponseStatus`. | P6 |
+| `ResponseEntityExceptionHandler` | Spring base class for an advice, with handlers for Spring MVC's own exceptions (see the next row), all funnelled through one overridable `handleExceptionInternal`. | P6 |
+| Spring MVC's own exceptions | `MethodArgumentNotValidException` (`@Valid` failed, 400), `HttpMessageNotReadableException` (malformed JSON / unknown enum, 400), `MethodArgumentTypeMismatchException` (`/tasks/not-a-uuid`, 400), `NoResourceFoundException` (unknown URL, 404), `HttpRequestMethodNotSupportedException` (405). | P6 |
+| `ProblemDetail` | Spring's built-in error body (RFC 9457: `type`, `title`, `status`, `detail`). We read its `detail` text and return our own `ErrorResponse` instead. | P6 |
+| `WebRequest` / `ServletWebRequest` | Spring's wrapper around the current request, passed to `ResponseEntityExceptionHandler` methods; `.getRequest()` gives the `HttpServletRequest`. | P6 |
+| `BindingResult` / `FieldError` | The outcome of validation: `getFieldErrors()` lists each invalid field with its message (`"must not be blank"`). | P6 |
+| `@JsonInclude(NON_EMPTY)` | Leave this property out of the JSON when it is null or an empty list (`fieldErrors` outside validation errors). | P6 `ErrorResponse` |
+| `JsonMapper` | Jackson 3's object ↔ JSON converter. Spring Boot provides one as a bean; inject it to write JSON by hand, as Spring MVC does for controllers. | P6 `SecurityErrorHandler` |
 | `HttpStatus`, `HttpHeaders`, `MediaType` | Constant holders, e.g. `HttpHeaders.AUTHORIZATION` instead of the string `"Authorization"`. | P3 |
 | `HttpServletRequest` / `HttpServletResponse` | The raw request (headers, body, path) and raw response. | P3 filter |
 | Filter / `FilterChain.doFilter(...)` | Filters run in a chain before the servlet. `doFilter` passes the request on; code before it runs on the way in, code after it on the way out. | P3 filter |
 | `OncePerRequestFilter` | Spring base class guaranteeing a filter runs once per request; implement `doFilterInternal`. | P3 filter |
 | `/error` | Spring Boot's error page. On an error, the request is forwarded there to build the JSON error body. | P3 `SecurityConfig` |
-| Status codes | 200 OK · 201 Created · 204 No Content (success, empty body; used for `DELETE`) · 400 Bad Request (invalid input) · 401 Unauthorized (not logged in) · 403 Forbidden (logged in, not allowed) · 404 Not Found · 409 Conflict (clashes with existing data). | P3 / P5 (204) |
+| Status codes | 200 OK · 201 Created · 204 No Content (success, empty body; used for `DELETE`) · 400 Bad Request (invalid input) · 401 Unauthorized (not logged in) · 403 Forbidden (logged in, not allowed) · 404 Not Found · 405 Method Not Allowed (path exists, HTTP method doesn't) · 409 Conflict (clashes with existing data) · 500 Internal Server Error (a bug on our side). | P3 / P5 (204) / P6 (405, 500) |
 
 ---
 
@@ -157,7 +171,8 @@ Rules on fields that run when `@Valid` (web) or `@Validated` (properties) asks f
 | `authorizeHttpRequests` / `requestMatchers(...)` | URL rules, checked top to bottom, first match wins: `permitAll()`, `authenticated()`, `hasRole("ADMIN")`, `hasAnyRole(...)`. | P3 |
 | CSRF | Cross-Site Request Forgery: an attack using cookies the browser sends automatically. Disabled because we use a header, not cookies. | P3 |
 | `SessionCreationPolicy.STATELESS` | Never create or use an HTTP session; every request brings its own JWT. | P3 |
-| Authentication entry point / `HttpStatusEntryPoint` | What to send when a not-logged-in user hits a protected URL; ours sends 401. | P3 |
+| Authentication entry point / `HttpStatusEntryPoint` | What to send when a not-logged-in user hits a protected URL. `HttpStatusEntryPoint` sent a bare 401 (P3); since P6 our `SecurityErrorHandler` sends 401 with the JSON error body. | P3 / P6 |
+| `AccessDeniedHandler` / `AccessDeniedException` | What to send when a logged-in user lacks the role a URL rule requires (403) / the exception Spring Security raises for it. | P6 `SecurityErrorHandler` |
 | `addFilterBefore(filter, X.class)` | Insert our filter before filter `X` in the chain. `UsernamePasswordAuthenticationFilter` (form login, unused by us) is only a position marker. | P3 |
 | `SecurityContextHolder` | Spring Security's per-thread store of the current `Authentication`. Read by `hasRole`, `@AuthenticationPrincipal`, `AuditorAware`. | P3 |
 | `Authentication` / principal | "Who is calling, with which authorities." The **principal** is the user object (our `UserPrincipal`). | P3 |
@@ -208,6 +223,9 @@ Rules on fields that run when `@Valid` (web) or `@Validated` (properties) asks f
 | `Pageable` / `Page<T>` | Page number, size and sort in; rows plus total counts out. | P2 |
 | `Pageable` as a controller parameter | Spring Data fills it from the query string: `?page=0&size=20&sort=name,asc` (page is zero-based). | P5 |
 | `@PageableDefault(size, sort, direction)` / `Sort.Direction.DESC` | Defaults when the client sends no `page`/`size`/`sort`. A fixed sort keeps pages stable: without `ORDER BY`, Postgres may return rows in any order. | P5 |
+| `Sort` / `Sort.Order` | The `sort` part of a `Pageable`; iterating it gives one `Order` (property + direction) per `?sort=` value. | P6 `SortFields` |
+| `PropertyReferenceException` | Spring Data: "entity has no property with this name", e.g. `?sort=foo`. Moved to `org.springframework.data.core` in Spring Data 4. | P6 |
+| `DataIntegrityViolationException` | Spring's wrapper for a database constraint failure (unique, foreign key, not null), raised when the SQL runs, often at commit. | P6 |
 | `spring.data.web.pageable.max-page-size` | Upper limit for `?size=`; larger values are reduced to it (we use 100; default 2000). | P5 |
 | Lazy **proxy** | What a `LAZY` `@ManyToOne` field holds after loading: a stand-in subclass that knows only the id (from the foreign key column) and runs a `SELECT` the first time another field is read. | P5 |
 | Hibernate **session** (persistence context) | Hibernate's per-transaction state: the open connection and the entities it tracks. Ends when the `@Transactional` method returns. | P5 |
@@ -257,6 +275,9 @@ Rules on fields that run when `@Valid` (web) or `@Validated` (properties) asks f
 | Test **context caching** | Test classes with identical context configuration share one Spring context (and one Postgres container) instead of starting a new one each. Any extra `@TestConfiguration`/`@MockitoBean` creates a separate context. | P5 |
 | `jsonPath("$.x").doesNotExist()` / `.value(nullValue())` | The field is absent from the JSON / present with value `null`. `nullValue()` and `empty()` are **Hamcrest** matchers. | P5 |
 | JsonPath `$.content.length()` / `[?(@.name == 'size')]` | Array length / filter: elements whose `name` is `size`. | P5 |
+| `MockHttpServletRequest` | A fake request object (method, path) for calling handler methods directly in a plain unit test. | P6 |
+| `content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON)` | MockMvc check that the response is JSON (also matches `application/json;charset=UTF-8`). | P6 |
+| `ResultActions` | What `mockMvc.perform(...)` returns; pass it to a helper to chain shared `andExpect` checks. | P6 tests |
 
 ---
 
