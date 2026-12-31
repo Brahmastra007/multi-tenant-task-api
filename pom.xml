@@ -164,6 +164,26 @@
 					</annotationProcessorPaths>
 				</configuration>
 			</plugin>
+			<!-- Sets a property per dependency holding its jar path, e.g. ${org.mockito:mockito-core:jar} -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-dependency-plugin</artifactId>
+				<executions>
+					<execution>
+						<goals>
+							<goal>properties</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+			<!-- Load Mockito as a Java agent at startup instead of letting it self-attach (deprecated by the JDK) -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<argLine>-javaagent:${org.mockito:mockito-core:jar}</argLine>
+				</configuration>
+			</plugin>
 		</plugins>
 	</build>
 

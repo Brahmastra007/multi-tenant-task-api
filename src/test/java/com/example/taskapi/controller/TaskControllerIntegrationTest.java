@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.taskapi.AbstractIntegrationTest;
-import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 
 class TaskControllerIntegrationTest extends AbstractIntegrationTest {
@@ -113,16 +112,6 @@ class TaskControllerIntegrationTest extends AbstractIntegrationTest {
 		mockMvc.perform(as(admin, put("/api/tasks/" + taskId), """
 				{"title": "Write copy", "status": "FINISHED"}"""))
 				.andExpect(status().isBadRequest());
-	}
-
-	/** @param assigneeId a user id, or null for an unassigned task */
-	private String createTask(LoggedInUser user, String projectId, String title, String assigneeId) throws Exception {
-		String assignee = assigneeId == null ? "null" : "\"" + assigneeId + "\"";
-		String body = mockMvc.perform(as(user, post("/api/projects/" + projectId + "/tasks"), """
-				{"title": "%s", "assigneeId": %s}""".formatted(title, assignee)))
-				.andExpect(status().isCreated())
-				.andReturn().getResponse().getContentAsString();
-		return JsonPath.read(body, "$.id");
 	}
 
 }

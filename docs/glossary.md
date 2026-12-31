@@ -2,7 +2,7 @@
 
 Every annotation, library, package and non-obvious Java idiom used in this project, with a one-line explanation and where it first appears. Grouped by topic; updated each phase.
 
-**Phase key:** P1 = bootstrap, P2 = domain model, P3 = security, P4 = service layer, P5 = controllers & DTOs, P6 = exception handling.
+**Phase key:** P1 = bootstrap, P2 = domain model, P3 = security, P4 = service layer, P5 = controllers & DTOs, P6 = exception handling, P7 = integration tests.
 
 ---
 
@@ -258,6 +258,8 @@ Rules on fields that run when `@Valid` (web) or `@Validated` (properties) asks f
 | `@Import(X.class)` | Add configuration class `X` to the test's context. | P1 |
 | **Testcontainers** / `PostgreSQLContainer` | Starts a real Postgres in Docker for tests, removed afterwards. | P1 |
 | `@ServiceConnection` | Passes the container's URL and credentials to Spring automatically. | P1 |
+| `@Testcontainers` + `@Container` + `@DynamicPropertySource` | The older way to do the same: JUnit starts a `static` container field, and a method copies its URL/credentials into `spring.datasource.*` by hand. **Not used**: `@ServiceConnection` on a bean replaces all three. | (P7, plan only) |
+| `TestRestTemplate` / `webEnvironment = RANDOM_PORT` | Start the app on a real port and send real HTTP requests. **Not used**: MockMvc runs the same filters and controllers without a network and is faster. | (P7, plan only) |
 | `assertThat(x).isEqualTo(y)` / `assertThatThrownBy(() -> ...).isInstanceOf(X.class)` | **AssertJ** checks: values, and expected exceptions. | P2 |
 | `isSameAs(y)` | AssertJ: the **same object** (`==`), not just equal. | P4 |
 | `@AfterEach` | Run after every test, even a failing one. Used to clear `TenantContext` and `SecurityContextHolder`. | P4 |
@@ -311,3 +313,20 @@ An annotation processor: you write a mapper **interface**, and at compile time M
 ## 14. Editor null-safety warnings (Spring 7 + JSpecify)
 
 Spring 7 marks APIs with **JSpecify** annotations (`@NullMarked` packages, `@Nullable` values). VS Code warns ("needs unchecked conversion to conform to '@NonNull ...'") when a **method reference** to a Spring method is passed into unannotated JDK generics such as `Optional.map`. These are editor hints, not compile errors. Fix: use a lambda, or an explicit null check / pattern-matching `instanceof`.
+
+---
+
+## 15. Build: Maven & the test JVM
+
+| Item | Meaning | First used |
+|---|---|---|
+| `./mvnw` (**Maven wrapper**) | Script that downloads the project's pinned Maven version and runs it, so nobody has to install Maven. | P1 |
+| `spring-boot-starter-parent` | The parent `pom.xml`. Fixes versions of dependencies **and plugins**, which is why ours mostly have no `<version>`. | P1 |
+| **Lifecycle phases** (`initialize` → `compile` → `test` → `package` → `verify` → ...) | Maven's fixed build steps. Running one runs all earlier ones: `./mvnw verify` also compiles and tests. | P1 / P7 |
+| **Plugin** / **goal** | All Maven work is done by plugins; a goal is one job of a plugin, attached to a phase (`<execution><goals>`). | P1 / P7 |
+| **Surefire** (`maven-surefire-plugin`) | The plugin that runs the tests in the `test` phase. Runs them in a separate, **forked** JVM, not inside Maven's own. | P1 / P7 |
+| `<argLine>` | Surefire setting: extra command-line options for that forked test JVM. | P7 |
+| `maven-dependency-plugin`, goal `properties` | Creates one property per dependency holding its jar path in `~/.m2`, e.g. `${org.mockito:mockito-core:jar}`. Runs in `initialize`, so the property exists before tests. | P7 |
+| **Java agent** / `-javaagent:x.jar` | A jar the JVM gives the power to rewrite classes as they load (`Instrumentation`). Mockito needs one to mock classes. `-javaagent` loads it at startup, openly. | P7 |
+| **Dynamic attach** | An agent plugging itself into an already-running JVM. What Mockito did before ("Mockito is currently self-attaching"); deprecated by recent JDKs and to be blocked by default. | P7 |
+| "Sharing is only supported for boot loader classes..." | Informational JVM line: an agent added jars to the boot class path, so the JVM partly disables **class-data sharing** (a startup cache). Slightly slower test start, no effect on results. | P7 |

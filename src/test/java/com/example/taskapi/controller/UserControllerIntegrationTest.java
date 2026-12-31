@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.example.taskapi.AbstractIntegrationTest;
 import com.example.taskapi.domain.Role;
-import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 
 class UserControllerIntegrationTest extends AbstractIntegrationTest {
@@ -86,18 +85,6 @@ class UserControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isBadRequest());
 		mockMvc.perform(as(admin, post("/api/users"), createUserJson(uniqueEmail(), "SUPERUSER")))
 				.andExpect(status().isBadRequest());
-	}
-
-	private String createUser(LoggedInUser admin, String email, String role) throws Exception {
-		String body = mockMvc.perform(as(admin, post("/api/users"), createUserJson(email, role)))
-				.andExpect(status().isCreated())
-				.andReturn().getResponse().getContentAsString();
-		return JsonPath.read(body, "$.id");
-	}
-
-	private static String createUserJson(String email, String role) {
-		return """
-				{"email": "%s", "password": "%s", "role": "%s"}""".formatted(email, PASSWORD, role);
 	}
 
 }
