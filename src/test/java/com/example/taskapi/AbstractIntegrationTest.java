@@ -74,6 +74,33 @@ public abstract class AbstractIntegrationTest {
 		return JsonPath.read(body, "$.id");
 	}
 
+	/**
+	 * Creates a task in a project as {@code user} and returns its id.
+	 * @param assigneeId a user id, or null for an unassigned task
+	 */
+	protected String createTask(LoggedInUser user, String projectId, String title, String assigneeId)
+			throws Exception {
+		String assignee = assigneeId == null ? "null" : "\"" + assigneeId + "\"";
+		String body = mockMvc.perform(as(user, post("/api/projects/" + projectId + "/tasks"), """
+				{"title": "%s", "assigneeId": %s}""".formatted(title, assignee)))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		return JsonPath.read(body, "$.id");
+	}
+
+	/** Creates a user in the admin's organization (password {@link #PASSWORD}) and returns their id. */
+	protected String createUser(LoggedInUser admin, String email, String role) throws Exception {
+		String body = mockMvc.perform(as(admin, post("/api/users"), createUserJson(email, role)))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		return JsonPath.read(body, "$.id");
+	}
+
+	protected static String createUserJson(String email, String role) {
+		return """
+				{"email": "%s", "password": "%s", "role": "%s"}""".formatted(email, PASSWORD, role);
+	}
+
 	/** Adds the user's Bearer token to a request. */
 	protected static MockHttpServletRequestBuilder as(LoggedInUser user, MockHttpServletRequestBuilder request) {
 		return request.header(HttpHeaders.AUTHORIZATION, user.bearer());
