@@ -1,0 +1,15 @@
+# Not sent to Docker on "docker build" (the image compiles its own target/)
+target/
+.git/
+.gitignore
+.gitattributes
+.env
+.vscode/
+.idea/
+*.iml
+.DS_Store
+docs/
+HELP.md
+Dockerfile
+.dockerignore
+docker-compose.yml

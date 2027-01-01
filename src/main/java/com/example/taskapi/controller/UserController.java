@@ -5,6 +5,9 @@ import com.example.taskapi.dto.PaginatedResponse;
 import com.example.taskapi.dto.UserResponse;
 import com.example.taskapi.mapper.UserMapper;
 import com.example.taskapi.service.UserService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -24,6 +27,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Members of the caller's organization. ADMIN only: enforced for /api/users/** in SecurityConfig. */
+@Tag(name = "Users", description = "Members of your organization. ADMIN only.")
+@ApiResponse(responseCode = "401", description = "Missing or invalid access token")
+@ApiResponse(responseCode = "403", description = "Role isn't ADMIN")
 @RestController
 @RequestMapping("/api/users")
 @RequiredArgsConstructor
@@ -35,6 +41,9 @@ public class UserController {
 	private final UserService userService;
 	private final UserMapper userMapper;
 
+	@Operation(summary = "List users", description = "Newest first by default. Sortable by email, role, createdAt, updatedAt.")
+	@ApiResponse(responseCode = "200", description = "One page of users")
+	@ApiResponse(responseCode = "400", description = "Unknown sort field")
 	@GetMapping
 	public PaginatedResponse<UserResponse> list(
 			@ParameterObject @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
@@ -43,14 +52,18 @@ public class UserController {
 				userMapper::toResponse);
 	}
 
-	/** Adds a member (any role) to the admin's own organization. */
+	@Operation(summary = "Add a user", description = "Adds a member, with any role, to your organization.")
+	@ApiResponse(responseCode = "400", description = "Invalid request body")
+	@ApiResponse(responseCode = "409", description = "Email is already registered")
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
 	public UserResponse create(@Valid @RequestBody CreateUserRequest request) {
 		return userMapper.toResponse(userService.create(request));
 	}
 
-	/** Their assigned tasks become unassigned. An admin can't delete themselves (409). */
+	@Operation(summary = "Delete a user", description = "Their assigned tasks become unassigned.")
+	@ApiResponse(responseCode = "404", description = "User not found")
+	@ApiResponse(responseCode = "409", description = "You can't delete your own account")
 	@DeleteMapping("/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void delete(@PathVariable UUID id) {

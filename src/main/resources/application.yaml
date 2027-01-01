@@ -15,6 +15,10 @@ spring:
         # ?size= above this is reduced to it (default 2000)
         max-page-size: 100
 
+springdoc:
+  # Success bodies are shown as application/json instead of "*/*" (the controllers don't declare produces)
+  default-produces-media-type: application/json
+
 app:
   jwt:
     access-token-ttl: 15m
