@@ -2,7 +2,7 @@
 
 Every annotation, library, package and non-obvious Java idiom used in this project, with a one-line explanation and where it first appears. Grouped by topic; updated each phase.
 
-**Phase key:** P1 = bootstrap, P2 = domain model, P3 = security, P4 = service layer, P5 = controllers & DTOs, P6 = exception handling, P7 = integration tests.
+**Phase key:** P1 = bootstrap, P2 = domain model, P3 = security, P4 = service layer, P5 = controllers & DTOs, P6 = exception handling, P7 = integration tests, P8 = polish & Docker.
 
 ---
 
@@ -34,10 +34,11 @@ Every annotation, library, package and non-obvious Java idiom used in this proje
 | `lombok.*` | **Lombok**, compile-time code generation. |
 | `org.mapstruct.*` | **MapStruct**, compile-time entity → DTO mappers (P5). |
 | `org.springdoc.*`, `io.swagger.v3.oas.annotations.*` | **springdoc-openapi** (generates the API description from our controllers) and the standard **OpenAPI/Swagger** annotations it reads (P5). |
+| `io.swagger.v3.oas.models.*`, `io.swagger.v3.core.*` | **swagger-core**: the Java objects the OpenAPI document is made of (`OpenAPI`, `Schema`, `Content`), and the converter that builds schemas from classes (P8). Not annotations. |
 | `org.junit.*`, `org.assertj.*`, `org.testcontainers.*`, `com.jayway.jsonpath.*`, `org.hamcrest.*` | Test libraries: JUnit 5, AssertJ, Testcontainers, JsonPath, Hamcrest matchers. |
 | `com.example.taskapi.*` | Our own code. |
 
-`import static a.b.C.method;` imports a **static method**, so you can call `method()` instead of `C.method()` (used in tests).
+`import static a.b.C.method;` imports a **static method** (or constant), so you can call `method()` instead of `C.method()` (used in tests). Also the way out when two classes share a name: `OpenApiConfig` imports swagger's `MediaType` class and only the constant `APPLICATION_JSON_VALUE` from Spring's `MediaType` (P8).
 
 ---
 
@@ -307,6 +308,13 @@ An annotation processor: you write a mapper **interface**, and at compile time M
 | `@SecurityScheme(type = HTTP, scheme = "bearer", bearerFormat = "JWT")` | Declares *how* the API authenticates. Gives Swagger UI its **Authorize** button, so "Try it out" sends `Authorization: Bearer ...`. Documentation only: access is still decided by `SecurityConfig`. | P5 |
 | `@SecurityRequirement(name = ...)` / empty `@SecurityRequirements` | "This endpoint needs that scheme" / "this one needs none" (our public auth endpoints). | P5 |
 | `@ParameterObject` | Show a `Pageable` parameter as separate `page`, `size`, `sort` query parameters in the docs instead of one JSON object. | P5 |
+| `@Tag(name, description)` | On a controller: the group its endpoints appear under in Swagger UI (default: `project-controller`). | P8 |
+| `@Operation(summary, description)` | On a method: the one-line title and longer text shown for that endpoint. | P8 |
+| `@ApiResponse(responseCode, description)` | Documents one possible response. On a **class**, springdoc adds it to every method. Declaring any on a method stops springdoc from generating the default `200`, so declare that too; `201`/`204` come from `@ResponseStatus`. Without `content`, springdoc shows the method's return type as the body. | P8 |
+| `components.schemas` / `$ref` | The document's section defining each data type once / a pointer to one (`"#/components/schemas/ErrorResponse"`) instead of repeating it. | P8 |
+| `OpenApiCustomizer` | springdoc hook: every bean of this type is called with the finished document and can change it. `OpenApiConfig` uses one to give every 4xx/5xx response the `ErrorResponse` body. | P8 |
+| `ModelConverters.getInstance().readAll(X.class)` | swagger-core: the schemas for `X` and every type inside it, as a name → schema map. | P8 |
+| `springdoc.default-produces-media-type` | Body type shown for responses whose controller doesn't declare `produces` (default `*/*`). We set `application/json`. | P8 |
 
 ---
 
@@ -330,3 +338,32 @@ Spring 7 marks APIs with **JSpecify** annotations (`@NullMarked` packages, `@Nul
 | **Java agent** / `-javaagent:x.jar` | A jar the JVM gives the power to rewrite classes as they load (`Instrumentation`). Mockito needs one to mock classes. `-javaagent` loads it at startup, openly. | P7 |
 | **Dynamic attach** | An agent plugging itself into an already-running JVM. What Mockito did before ("Mockito is currently self-attaching"); deprecated by recent JDKs and to be blocked by default. | P7 |
 | "Sharing is only supported for boot loader classes..." | Informational JVM line: an agent added jars to the boot class path, so the JVM partly disables **class-data sharing** (a startup cache). Slightly slower test start, no effect on results. | P7 |
+| `~/.m2/repository` | Maven's local cache of downloaded dependencies and plugins, reused by every build on your machine. | P1 / P8 |
+| `dependency:go-offline` | Download everything `pom.xml` needs without building. Used in the Dockerfile so dependencies get their own cached layer. | P8 |
+| `-DskipTests` | Build without running tests (the Docker build has no Docker for Testcontainers). | P8 |
+| **Fat jar** | The jar `spring-boot-maven-plugin` builds: our classes plus all dependencies, runnable with `java -jar`. | P8 |
+
+---
+
+## 16. Docker
+
+| Item | Meaning | First used |
+|---|---|---|
+| **Image** / **container** | A packaged, read-only filesystem plus a start command / a running, isolated instance of one. | P1 / P8 |
+| **Layer** / **build cache** | Each Dockerfile instruction adds a layer. An unchanged step reuses its cached layer; once one changes, all later steps rerun, so slow, rarely changing steps go first. | P8 |
+| **Build context** / `.dockerignore` | The folder sent to Docker on build (`.`); `COPY` can only see it / files excluded from it (`target/`, `.git/`, `.env`). | P8 |
+| **Multi-stage build** | Several `FROM`s in one Dockerfile. Only the last stage becomes the image; `COPY --from=<stage>` takes files from an earlier one. We build with a JDK and ship only the jar on a JRE. | P8 |
+| `eclipse-temurin:25-jdk-alpine` / `25-jre-alpine` | OpenJDK builds: with compiler / runtime only. `alpine` = a very small Linux. | P8 |
+| `FROM`, `WORKDIR`, `COPY`, `RUN` | Start from an image / set (and create) the current directory / copy files in / run a command at build time. | P8 |
+| `USER app` (+ `adduser`) | Run as a normal user instead of root, so a compromised app can't change system files. | P8 |
+| `EXPOSE 8080` | Documentation only: the port the app listens on. Publishing it is `ports:` / `-p`. | P8 |
+| `ENTRYPOINT ["java", "-jar", "app.jar"]` | The start command. The JSON form runs Java directly, so it gets the stop signal and Spring shuts down cleanly. | P8 |
+| **Docker Compose** / `docker-compose.yml` | Defines several containers (services) that start together. | P1 |
+| `build: .` / `docker compose up --build` | Build the service's image from the local Dockerfile / rebuild before starting. | P8 |
+| `depends_on: ... condition: service_healthy` | Start a service only after another passes its `healthcheck`. | P8 |
+| Service name as hostname | Compose services share a network where each name (`postgres`) resolves to that container. `localhost` in a container is the container itself. | P8 |
+| `${VAR:-default}` / `.env` | Compose fills variables from the shell or from a `.env` file next to the compose file; `:-` gives a default (we use empty). `.env` is git-ignored. | P8 |
+| **Named volume** (`postgres-data`) | Storage that outlives containers. `docker compose down` keeps it; `down -v` deletes it (and the database). | P1 / P8 |
+| `docker compose stop` / `down` / `ps` | Stop containers / stop and remove them / list them. | P8 |
+| `docker exec -it <container> <cmd>` | Run a command inside a running container, interactively, e.g. `psql`. | P8 |
+| `psql` (`\dt`, `\d table`, `\x`, `\q`) | Postgres's command-line client: list tables, describe one, toggle expanded rows, quit. | P8 |

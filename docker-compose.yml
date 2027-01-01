@@ -17,5 +17,24 @@ services:
       timeout: 5s
       retries: 10
 
+  # The API itself, built from ./Dockerfile. Dev: start only Postgres ("docker compose up -d postgres")
+  # and run ./mvnw spring-boot:run. Whole stack: "docker compose up --build".
+  app:
+    build: .
+    container_name: taskapi-app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      # "postgres" = the service name above; inside a container, localhost would be the container itself
+      DB_URL: jdbc:postgresql://postgres:5432/taskapi
+      DB_USERNAME: taskapi
+      DB_PASSWORD: taskapi
+      # From your shell or a .env file next to this one; if unset, the app refuses to start (no default key in prod)
+      JWT_SECRET: ${JWT_SECRET:-}
+    ports:
+      - "8080:8080"
+
 volumes:
   postgres-data:
